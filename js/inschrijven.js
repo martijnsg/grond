@@ -8,6 +8,17 @@
   if (window.emailjs && EMAILJS_PUBLIC_KEY !== 'YOUR_PUBLIC_KEY') { window.emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY }); }
   function $(id) { return document.getElementById(id); }
 
+  // Spambescherming (honeypot, tijdcheck, reCAPTCHA) uit /js/spamguard.js. Lukt het laden niet, dan werkt het formulier zonder.
+  var guard = { isBot: function () { return false; }, token: function () { return null; }, withToken: function (p) { return p; }, reset: function () {} };
+  (function () {
+    var s = document.createElement('script');
+    s.src = '/js/spamguard.js';
+    s.onload = function () {
+      if (window.FundamentSpamGuard) guard = window.FundamentSpamGuard.protect({ root: $('signup-form'), beforeEl: $('s-submit'), armOn: [$('signup-form')] });
+    };
+    document.head.appendChild(s);
+  })();
+
   // Voorselectie via ?programma=jaarprogramma of ?programma=1-op-1
   var param = new URLSearchParams(window.location.search).get('programma');
   var map = { 'jaarprogramma': 's-program-jaarprogramma', '1-op-1': 's-program-coaching' };
@@ -31,21 +42,24 @@
       alert('Vink alle drie de akkoordverklaringen aan om je inschrijving te versturen.'); return;
     }
 
+    function showSuccess() { $('signup-form').style.display = 'none'; $('success').style.display = 'block'; }
+    if (guard.isBot()) { showSuccess(); return; }
+    if (guard.token() === '') { alert('Vink eerst "Ik ben geen robot" aan.'); return; }
+
     var btn = $('s-submit');
     btn.textContent = 'Versturen...';
     btn.disabled = true;
-    function showSuccess() { $('signup-form').style.display = 'none'; $('success').style.display = 'block'; }
-    function showError() { btn.textContent = 'Inschrijving versturen →'; btn.disabled = false; $('error').style.display = 'block'; }
+    function showError() { btn.textContent = 'Inschrijving versturen →'; btn.disabled = false; guard.reset(); $('error').style.display = 'block'; }
 
     if (EMAILJS_PUBLIC_KEY === 'YOUR_PUBLIC_KEY') { setTimeout(showSuccess, 800); return; }  // demo-modus
     if (!window.emailjs) { showError(); return; }  // EmailJS kon niet laden
 
     var remarksFull = 'Inschrijving voor: ' + data.program + '\nE-mailadres: ' + data.email + '\nAdres: ' + data.address +
       (data.remarks ? '\n\nOverige opmerkingen: ' + data.remarks : '');
-    window.emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+    window.emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, guard.withToken({
       program: data.program, from_name: data.name, phone: data.phone, from_email: data.email, reply_to: data.email,
       address: data.address, company: data.company, kvk: data.kvk, invoice_address: data.invoice_address,
       btw: data.btw, remarks: remarksFull, to_emails: 'robin@werkplaats.org, martijn@werkplaats.org'
-    }).then(showSuccess, function (err) { console.error('EmailJS error:', err); showError(); });
+    })).then(showSuccess, function (err) { console.error('EmailJS error:', err); showError(); });
   });
 })();
